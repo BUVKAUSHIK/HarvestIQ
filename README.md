@@ -191,11 +191,20 @@ HarvestIQ simulates 3 weather stress scenarios:
 
 ## 📊 Interactive Visualizations
 
-1. **US County Choropleth Map** — Toggle between Q10/Q50/Q90 forecast with buttons
-2. **Animated Risk Heatmap** — Year slider from 2010–2024 with play/pause
-3. **State × Year Heatmap** — Hover any cell for exact yield value
-4. **Scenario Impact Heatmap** — All states × all scenarios side by side
-5. **Top 20 Riskiest Counties** — Uncertainty band chart with median marker
+### 1. US County Choropleth Map — Toggle Q10 / Q50 / Q90
+![Corn Yield Forecast — Toggle Between Scenarios](data/newplot.png)
+
+### 2. Animated Risk Heatmap — Year Slider 2010–2024
+![Corn Yield Risk Heatmap by Year](data/newplot_1.png)
+
+### 3. State × Year Yield Heatmap
+![Corn Yield Heatmap — State × Year](data/newplot_2.png)
+
+### 4. Scenario Impact Heatmap
+![Scenario Impact Heatmap — Yield by State & Scenario](data/newplot_3.png)
+
+### 5. Top 20 Highest Risk Counties
+![Top 20 Highest Risk Counties — Yield Uncertainty Range](data/newplot_4.png)
 
 ---
 

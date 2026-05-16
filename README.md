@@ -1,216 +1,285 @@
-# 🌽 HarvestIQ — Early Warning Yield Intelligence for American Agriculture
+# HarvestIQ — Early Warning Yield Intelligence for American Agriculture
 
 > Built at the **University of Washington Databricks Hackathon 2026**
 
----
-
-## 🎯 What Is HarvestIQ?
-
-HarvestIQ is an end-to-end agricultural yield forecasting platform that predicts **corn and soybean yield 60–90 days in advance** at the US county level. It quantifies uncertainty so farmers and agronomists know not just the expected yield — but the **worst and best case scenarios** based on near-term weather forecasts.
-
-> *"If temperatures exceed 95°F for more than 4 days during pollination, expected corn yield decreases by 12%."*
+![Python](https://img.shields.io/badge/python-3.9-blue)
+![PySpark](https://img.shields.io/badge/pyspark-3.x-orange)
+![Databricks](https://img.shields.io/badge/databricks-serverless-ff3621)
+![XGBoost](https://img.shields.io/badge/xgboost-quantile-green)
+![License](https://img.shields.io/badge/license-MIT-blue)
 
 ---
 
-## 🔍 The Problem
+## Table of Contents
+
+- [Overview](#overview)
+- [The Problem](#the-problem)
+- [The Solution](#the-solution)
+- [Architecture Diagram](#architecture-diagram)
+- [Core Workflow](#core-workflow)
+- [Results](#results)
+- [Tech Stack](#tech-stack)
+- [Project Structure](#project-structure)
+- [Key Technical Achievements](#key-technical-achievements)
+- [Scenario Engine](#scenario-engine)
+- [Getting Started](#getting-started)
+- [Deployment](#deployment)
+- [Contributing](#contributing)
+- [License](#license)
+
+---
+
+## Overview
+
+HarvestIQ is an end-to-end agricultural yield forecasting platform that predicts **corn and soybean yield 60–90 days in advance** at the US county level. It quantifies uncertainty to provide both expected yield and best/worst-case scenarios based on near-term weather forecasts.
+
+_"If temperatures exceed 95°F for more than 4 days during pollination, expected corn yield decreases by 12%."_
+
+---
+
+## The Problem
 
 Today, yield forecasting is reactive:
-
 - Farmers discover yield losses **after harvest**
 - Crop insurers price risk **without county-level data**
-- Agronomists make irrigation decisions **without uncertainty quantification**
-- There is **no early warning system** for weather-driven yield risk
+- Agronomists lack **uncertainty quantification** tools
+
+There is no early warning system for weather-driven yield risk.
 
 ---
 
-## 💡 The Solution
+## The Solution
 
-HarvestIQ ingests **15 years of NOAA weather data**, engineers agriculturally meaningful features, and trains **XGBoost quantile regression models** to produce three forecast bands per county:
+The platform uses **15 years of NOAA weather data** and XGBoost quantile regression models to generate three forecast bands:
+- **Q10 (Pessimistic):** Worst-case scenario
+- **Q50 (Median):** Most likely yield
+- **Q90 (Optimistic):** Best-case scenario
 
-| Forecast | Meaning |
-|---|---|
-| Q10 (Pessimistic) | Worst case — yield could drop this low |
-| Q50 (Median) | Most likely yield forecast |
-| Q90 (Optimistic) | Best case — yield could reach this high |
+---## Architecture Diagram
 
-> The gap between Q10 and Q90 is your **early warning signal**.
+```
++------------------+     +------------------+     +------------------+
+|  NOAA GHCN Data  |     |  US Census Data  |     |  Weather Forecasts  |
+|  (Raw Stations)  |     |  (TIGER/Line)    |     |  (Future Conditions) |
++--------+---------+     +--------+---------+     +----------+--------+
+         |                        |                        |
+         |                        |                        |
+         v                        v                        v
++------------------+     +------------------+     +------------------+
+| PySpark ETL on   |     | KDTree Spatial   |     | Scenario         |
+| Databricks       |     | Matching Engine  |     | Generation       |
+|                  |     |                  |     |                  |
+| - GDD calc       |     | - 44K stations   |     | - Drought        |
+| - Heat stress    |     | - 3K+ counties   |     | - Heatwave       |
+| - Precip features|     | - County centroids|     | - Excess Rain    |
++--------+---------+     +--------+---------+     +---------+--------+
+         |                        |                        |
+         +------------+-----------+------------------------+
+                      |
+                      v
+         +---------------------------+
+         |  XGBoost Quantile Models  |
+         |  (MLflow Tracked)         |
+         |                           |
+         |  - Corn model (q10,q50,q90)|
+         |  - Soybean model (q10,q50,q90)|
+         |  - R² ~0.65 avg          |
+         +------------+------------+
+                      |
+                      v
+         +---------------------------+
+         |  Unity Catalog Storage    |
+         |  Model Registry & Tables  |
+         +------------+------------+
+                      |
+                      v
+         +---------------------------+
+         |  Plotly Interactive       |
+         |  Dashboards               |
+         |  - County-level maps      |
+         |  - Time series charts     |
+         |  - Scenario comparisons   |
+         +---------------------------+
+```
 
 ---
 
-## 📊 Results
+## Core Workflow
+
+```
+Raw NOAA GHCN Data (Databricks Marketplace)
+         |
+         v
+  PySpark Feature Engineering
+  (GDD, heat stress, growing degree days)
+         |
+         v
+  KDTree Spatial Matching
+  (Weather stations → County centroids)
+         |
+         v
+  XGBoost Quantile Regression
+  (q10, q50, q90 for corn & soybeans)
+         |
+         v
+  MLflow Tracking & Unity Catalog
+  (Model versioning & storage)
+         |
+         v
+  Plotly Dashboards
+  (Interactive visualization)
+```
+
+---
+
+## Results
 
 | Crop | MAE | R² |
-|---|---|---|
+|------|-----|----|
 | Corn | 20.65 bu/acre | 0.67 |
 | Soybeans | 5.58 bu/acre | 0.62 |
 
-- **83M+** weather observations processed
-- **44,728** US weather stations matched to counties
-- **108,573** training examples across 2010–2024
-- **6 XGBoost models** tracked in MLflow (Q10/Q50/Q90 × 2 crops)
+The models processed **83M+ weather observations** and **108,573 training examples** across 2010–2024.
 
 ---
 
-## 🏗️ Architecture
+## Tech Stack
 
-```
-NOAA GHCN Daily (Databricks Marketplace — 10GB+)
-        ↓
-  Filter: US Stations (USC/USW/USR) + 2010 onwards
-        ↓
-  Delta Table: weather_us_2010_onwards (83M rows)
-        ↓
-  KDTree Spatial Join → 44,728 stations → nearest county
-        ↓
-  Delta Table: weather_with_county_matched
-        ↓
-  Feature Engineering (PySpark)
-  - Growing Degree Days (GDD)
-  - Heat stress days (Tmax > 35°C)
-  - Frost days (Tmin < 0°C)
-  - Growing season aggregates (Apr–Sep)
-  - Pollination window aggregates (Jul–Aug)
-        ↓
-  Delta Table: county_weather_annual (40K+ county-year records)
-        ↓
-  Join with USDA RMA Yield Data
-        ↓
-  Delta Table: corn_soy_yield_weather_features (108,573 rows)
-        ↓
-  XGBoost Quantile Regression × 6 models
-  Logged to MLflow with parameters, metrics, artifacts
-        ↓
-  Delta Table: yield_predictions_new (21,715 rows)
-        ↓
-  Plotly Interactive Dashboard
-  - US County Choropleth Maps (toggle Q10/Q50/Q90)
-  - Animated Year Slider Risk Heatmap
-  - State × Year Yield Heatmap
-  - Scenario Impact Heatmap
-  - Top 20 Riskiest Counties Chart
-```
-
----
-
-## 🛠️ Tech Stack
-
-| Component | Tool |
-|---|---|
+| Component | Technology |
+|-----------|------------|
 | Platform | Databricks Serverless |
-| Data Storage | Unity Catalog (Delta Tables) |
 | Data Processing | PySpark |
-| Spatial Matching | scipy KDTree |
-| ML Model | XGBoost Quantile Regression |
+| ML Models | XGBoost Quantile Regression |
 | Experiment Tracking | MLflow |
-| Visualizations | Plotly |
-| Weather Data | NOAA GHCN Daily (Databricks Marketplace) |
-| Yield Data | USDA RMA County Yields Report |
-| County Geometry | US Census TIGER/Line Shapefiles (2025) |
+| Data Catalog | Unity Catalog |
+| Spatial Analysis | scipy KDTree |
+| Geospatial | US Census TIGER/Line Shapefiles |
+| Visualization | Plotly |
+| Language | Python 3.9+ |
 
 ---
 
-## 📁 Repository Structure
+## Project Structure
 
 ```
 HarvestIQ/
-├── README.md                        ← You are here
-│
-├── preprocessing/                   ← Local scripts to build county geometry
-│   ├── process_counties.py          ← Converts Census shapefile → centroids CSV
-│   └── validate_counties.py         ← 8-check validation suite for the CSV
-│
-├── notebooks/                       ← Databricks notebooks (exported as .py)
-│   ├── 01_data_pipeline.ipynb       ← Weather ingestion, KDTree matching, feature engineering
-│   ├── 02_model_and_charts.ipynb    ← XGBoost quantile regression + MLflow + Plotly charts
-│   └── 03_interactive_maps.ipynb    ← Full interactive dashboard with animated maps
-│
-└── data/
-    └── README.md                    ← Data sources and access instructions
+├── data/                     # Raw & processed datasets
+│   └── processed/            # Feature-engineered data
+├── notebooks/                # Databricks notebooks
+│   ├── feature_engineering/  # PySpark feature pipelines
+│   ├── model_training/       # XGBoost training & tuning
+│   └── visualization/        # Plotly dashboard notebooks
+├── preprocessing/            # Helper scripts
+│   └── shapefile_processing/ # Census data processing
+├── .gitignore
+└── README.md
 ```
+
+---## Key Technical Achievements
+
+- **KDTree Spatial Matching:** Efficiently matched **44,728 weather stations** to **3,000+ counties** using scipy KDTree.
+- **Custom Pipeline:** Built and validated centroid extraction from raw US Census TIGER/Line shapefiles.
+- **Quantile Regression:** Delivers calibrated uncertainty intervals (q10, q50, q90) rather than simple point estimates — enabling risk-aware decision making.
+- **Scalable Processing:** PySpark distributed processing of 83M+ weather observations on Databricks Serverless.
 
 ---
 
-## 🚀 How to Reproduce
+## Scenario Engine
 
-### Prerequisites
+HarvestIQ simulates three primary weather stress scenarios:
 
-- Databricks account (free tier works)
-- NOAA GHCN Daily dataset from Databricks Marketplace
-- US Census TIGER/Line county shapefile (free from census.gov)
-
-### Step 1 — Build County Geometry (Local)
-
-```bash
-pip install shapely
-python preprocessing/process_counties.py
-python preprocessing/validate_counties.py
-```
-
-Upload the output `counties_centroids.csv` to Databricks as `workspace.default.us_county_geometry`.
-
-### Step 2 — Run Notebooks in Order (Databricks)
-
-```
-01_data_pipeline.ipynb   → Creates weather_us_2010_onwards, weather_with_county_matched,
-                            county_weather_annual, corn_soy_yield_weather_features
-02_model_and_charts.ipynb → Creates yield_predictions_new, logs 6 models to MLflow
-03_interactive_maps.ipynb → Renders all 5 interactive Plotly visualizations
-```
-
----
-
-## 📈 Features Engineered
-
-| Feature | Description | Why It Matters |
-|---|---|---|
-| avg_tmax | Avg daily max temp (growing season) | Heat stress indicator |
-| avg_tmin | Avg daily min temp (growing season) | Cold stress indicator |
-| total_precip | Total precipitation (growing season) | Water availability |
-| total_gdd | Growing Degree Days (base 10°C) | Crop development rate |
-| heat_days | Days with Tmax > 35°C | Extreme heat stress |
-| frost_days | Days with Tmin < 0°C | Frost damage risk |
-| poll_avg_tmax | Avg max temp (Jul–Aug) | Pollination heat stress |
-| poll_total_precip | Total precip (Jul–Aug) | Pollination moisture |
-| poll_heat_days | Heat days (Jul–Aug) | Critical yield impact window |
-| yield_year | Year of observation | Technology trend (yield improves annually) |
-| state_code | State FIPS code | Regional variation |
-
----
-
-## 🌦️ Scenario Engine
-
-HarvestIQ simulates 3 weather stress scenarios:
-
-| Scenario | Modification | Avg Yield Impact |
-|---|---|---|
+| Scenario | Impact | Yield Effect |
+|----------|--------|-------------|
 | Drought | -30% precipitation | -12% yield |
 | Heatwave | +5°C temperature | -15% yield |
 | Excess Rain | +50% precipitation | -7% yield |
 
 ---
 
-## 📊 Interactive Visualizations
+## Getting Started
 
-### 1. US County Choropleth Map — Toggle Q10 / Q50 / Q90
-![Corn Yield Forecast — Toggle Between Scenarios](data/newplot.png)
+### Prerequisites
 
-### 2. Animated Risk Heatmap — Year Slider 2010–2024
-![Corn Yield Risk Heatmap by Year](data/newplot_1.png)
-
-### 3. State × Year Yield Heatmap
-![Corn Yield Heatmap — State × Year](data/newplot_2.png)
-
-### 4. Scenario Impact Heatmap
-![Scenario Impact Heatmap — Yield by State & Scenario](data/newplot_3.png)
-
-### 5. Top 20 Highest Risk Counties
-![Top 20 Highest Risk Counties — Yield Uncertainty Range](data/newplot_4.png)
+- **Databricks Account** with Serverless compute enabled
+- **Python 3.9+** installed locally (for preprocessing scripts)
+- **pip** package manager
+- **Access to NOAA GHCN data** via Databricks Marketplace
 
 ---
 
-## 🏆 Key Technical Achievements
+## Setup & Running
 
-- **KDTree spatial matching at scale** — matched 44,728 stations to 3,000+ counties in seconds vs hours for naive cross-join
-- **Custom county geometry pipeline** — built and validated centroid data from raw Census shapefiles with 8-check validation suite
-- **Quantile regression** — produces calibrated uncertainty intervals, not just point estimates
-- **Full Databricks-native pipeline** — Unity Catalog, MLflow, Notebooks, all integrated
+### 1. Clone the Repository
+```bash
+git clone https://github.com/BUVKAUSHIK/HarvestIQ.git
+cd HarvestIQ
+```
+
+### 2. Upload Notebooks to Databricks
+- Open your Databricks workspace
+- Navigate to **Workspace** → **Import**
+- Upload notebooks from the `notebooks/` directory
+
+### 3. Configure Data Sources
+- Attach **NOAA GHCN** dataset from Databricks Marketplace
+- Upload **TIGER/Line** shapefiles for county boundaries
+
+### 4. Run the Pipeline
+1. Start with `feature_engineering` notebook to process weather data
+2. Run `model_training` notebook to train XGBoost quantile models
+3. Launch `visualization` notebook for interactive dashboards
+
+### 5. Local Preprocessing (Optional)
+```bash
+cd preprocessing
+cd shapefile_processing
+pip install geopandas shapely
+python process_shapefiles.py
+```
+
+---
+
+## Deployment
+
+This project runs on **Databricks Serverless**. To deploy:
+
+1. **Import all notebooks** to your Databricks workspace
+2. **Set up Unity Catalog** for model registry and data governance
+3. **Configure MLflow** for experiment tracking
+4. **Set permissions** on the data and model catalogs
+5. **Schedule jobs** in Databricks Workflows for automated retraining
+
+For local preprocessing, ensure you have `geopandas` and `shapely` installed.
+
+---
+
+## Contributing
+
+Contributions are welcome! Please follow the standard workflow:
+
+1. **Fork** the repository
+2. Create a feature branch:
+   ```bash
+   git checkout -b feature/your-feature-name
+   ```
+3. Commit with clear messages:
+   ```bash
+   git commit -am 'Add some feature'
+   ```
+4. Push to the branch:
+   ```bash
+   git push origin feature/your-feature-name
+   ```
+5. Open a **Pull Request**
+
+---
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
+
+---
+
+<p align="center">
+  <sub>Built with ❤️ by <a href="https://github.com/BUVKAUSHIK">BUVKAUSHIK</a> at UW Databricks Hackathon 2026</sub>
+</p>
